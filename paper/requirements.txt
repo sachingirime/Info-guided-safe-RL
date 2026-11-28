@@ -1,0 +1,9 @@
+# Environment used for the arXiv results (Python 3.10, CUDA GPU)
+warp-lang==1.11.1
+torch==2.5.1
+gymnasium==1.2.3
+numpy==2.2.6
+scipy==1.15.3
+osqp==1.1.1
+matplotlib==3.10.8
+pyvista==0.47.1   # only for live 3D visualization (--viz / --record)

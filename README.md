@@ -1,10 +1,99 @@
-# NVIDIA Warp Gas Plume Gym Environment
+<div align="center">
+
+# Information-Guided Safe Reinforcement Learning for Autonomous Gas Source Localization using sUAS
+
+**[Sachin Giri](https://github.com/sachingirime), Thomas Zhao, Matthew Huynh, YangQuan Chen**
+
+University of California, Merced
+
+[![arXiv](https://img.shields.io/badge/arXiv-2609.05569-b31b1b?logo=arxiv&logoColor=white)](https://arxiv.org/abs/2609.05569)
+[![Video](https://img.shields.io/badge/Video-YouTube-FF0000?logo=youtube&logoColor=white)](https://youtu.be/etPAydxxQGs)
+[![Models](https://img.shields.io/badge/Models-Kaggle-20BEFF?logo=kaggle&logoColor=white)](https://www.kaggle.com/models/sachingiri348/info-guided-safe-rl)
+[![NVIDIA Warp](https://img.shields.io/badge/GPU-NVIDIA%20Warp-76B900?logo=nvidia&logoColor=white)](https://developer.nvidia.com/warp)
+
+</div>
+
+<p align="center">
+  <a href="https://youtu.be/etPAydxxQGs"><img src="assets/paper/stage3_mobile_source.gif" width="80%" alt="Stage 3 agent tracking a mobile source"/></a>
+  <br/><em>The Stage 3 agent tracks a drifting methane source through a turbulent plume while the RCBF safety layer keeps it clear of obstacles (click for the full video).</em>
+</p>
+
+## Abstract
+
+The autonomous localization of fugitive gas emissions using small Unmanned Aircraft Systems (sUAS) constitutes a fundamentally ill-posed inverse problem. In turbulent atmospheric boundary layers, highly intermittent scalar concentration fields violate the assumptions of classical gradient-based navigation, causing data-driven estimators to suffer from severe noise and spurious local minima. To address these challenges, we introduce an Information-Guided Safe Reinforcement Learning framework evaluated within a custom, GPU-accelerated 3D simulation environment coupling an Eulerian wind solver with a Lagrangian puff dispersion model. We identify a critical vulnerability in deterministic information-seeking planners—a Gramian bias where agents act greedily upon flawed early estimates, starving the estimator of spatial diversity. To systematically break this degeneracy, our architecture integrates a classical empirical observability Gramian (EMGR) planner with a learned Soft Actor-Critic (SAC) exploratory policy. A deterministic meta-supervisor actively monitors estimator reliability via Kullback-Leibler (KL) divergence, dynamically blending deterministic exploitation with learned exploration to steer the sUAS into high-information zones. Trained via a progressive curriculum and safeguarded by a strictly enforced Robust Control Barrier Function (RCBF), our RL framework achieves nearly 80% localization success on complex, mobile sources—drastically outperforming classical baselines (∼30%)—while ensuring zero safety violations.
+
+## Method
+
+<img align="right" src="assets/paper/sim_3d_render.jpg" width="40%" alt="3D simulation environment"/>
+
+At each step the pipeline runs:
+
+**sensor → MLE + particle filter → fused estimate θ̂ → EMGR planner + SAC policy → meta-supervisor blend → RCBF safety filter → sUAS**
+
+- **Estimation.** A sliding-window MLE and a particle filter estimate the source location. A KL-divergence mismatch detector checks how reliable the MLE is.
+- **EMGR planner.** It steers toward the most observable waypoint. Planning around a wrong early estimate traps it there, which the paper calls *Gramian bias*.
+- **Meta-supervisor.** It blends the EMGR velocity with a learned **Soft Actor-Critic** exploration policy. The blend weight rises with the KL alarm, proximity to θ̂, and plume loss.
+- **RCBF.** A robust control barrier function, solved as a QP with OSQP, keeps every command collision-free under bounded disturbances.
+- **Curriculum.** Training has three stages: a static source in a small region, a static source anywhere in the domain, then a mobile source.
+
+<br clear="right"/>
+
+## Results
+
+100 episodes per method in a 256 × 128 × 128 m domain with 3–5 obstacles. An episode succeeds when the sUAS gets within 5 m of the source.
+
+| Method | Success ↑ | Median final distance [5th, 95th] | Median steps ↓ | Safety violations |
+|---|:---:|:---:|:---:|:---:|
+| MLE + EMGR (baseline) | 30.4% | 24.3 [4.7, 135.8] m | 1173 | 0 |
+| MLE + EMGR + PF + KL (ablation) | 32.1% | 25.0 [4.8, 159.3] m | 2000 | 0 |
+| **Stage 1** (static, small spawn) | **98.8%** | 4.9 [4.7, 5.0] m | **256** | 0 |
+| **Stage 2** (static, full domain) | **79.3%** | 4.9 [4.7, 43.8] m | 310 | 0 |
+| **Stage 3** (mobile source) | **78.6%** | 4.8 [4.5, 59.2] m | 276 | 0 |
+
+<p align="center">
+  <img src="assets/paper/distance_to_source.png" width="45%" alt="Median distance to source"/>
+  <img src="assets/paper/cumulative_success.png" width="48%" alt="Cumulative success rate"/>
+</p>
+
+The RL agents get within 5 m in under 300 steps, while both baselines stall above 20 m because of the Gramian bias. The RCBF is active in 84–89% of RL steps, and the minimum barrier margin never drops below 2.54 m.
+
+## Reproducing the paper
+
+The paper's results come from the simulator at tag [`pre-fix`](https://github.com/sachingirime/Info-guided-safe-RL/tree/pre-fix). The [`paper/`](paper) folder is self-contained: it holds the full method code together with that exact simulator version.
+
+```bash
+cd paper
+pip install -r requirements.txt                    # CUDA GPU required (NVIDIA Warp)
+
+python run_planner.py --episodes 100 --seed 42     # classical MLE+EMGR baseline
+python tune_alpha.py                               # grid search for the fractional wind-filter order α
+python train_rl.py --episodes 500                  # Meta-SAC training (Stage 2 default: static, full domain)
+python train_rl.py --episodes 500 --mobile --load-ckpt checkpoints/meta_sac_latest.pt   # Stage 3
+python eval_curriculum.py --episodes 100 --seed 42 # baselines + 3 stages → tables & figures in eval_results/
+```
+
+Pretrained Stage 1–3 policies are on [Kaggle Models](https://www.kaggle.com/models/sachingiri348/info-guided-safe-rl). Place them in `paper/checkpoints/models/` to run `eval_curriculum.py` without training. For Stage 1, restrict `SOURCE_XY_MIN/MAX` in `paper/gaussian_puff_env.py` to `[88, 44]`–`[168, 84]` (and `SOURCE_Z_MAX = 8`), as listed in `eval_curriculum.py`.
+
+| File | Role |
+|---|---|
+| `emgr_planner.py` | EMGR planner, perimeter sweep and Lévy-flight search |
+| `emgr_reward.py` | MLE, particle filter, KL mismatch, Gramians, Wasserstein reward |
+| `sac_agent.py` | Soft Actor-Critic (twin Q, auto-tuned temperature) |
+| `safety_layer.py` | Robust CBF quadratic program (OSQP) |
+| `train_rl.py`, `train.py` | Meta-supervisor blending and curriculum training loop |
+| `eval_curriculum.py`, `plot_publication.py` | Evaluation and paper figures |
+| `run_planner.py`, `tune_alpha.py` | Classical baseline, α grid search |
+| `gaussian_puff_env.py`, `stable_fluid_3d.py` | Simulator at tag `pre-fix` (the paper version) |
+
+## Simulator (current version)
+
+The repository root holds the **current, validated simulator (v1.1)**. It has been improved since the paper (see [Physics changes since `pre-fix`](#physics-changes-since-pre-fix)). Use it for new work, and use `paper/` to reproduce the paper.
 
 A GPU-accelerated [Gymnasium](https://gymnasium.farama.org/) environment for **drone-based gas source localization** in 3D turbulent wind fields.
 
 Built on [NVIDIA Warp](https://developer.nvidia.com/warp), the environment couples an Eulerian Stable Fluids wind solver with a Lagrangian Gaussian Puff dispersion model to produce physically realistic methane plume dynamics at interactive rates.
 
-## Features
+### Features
 
 - **GPU-accelerated 3D fluid simulation** via NVIDIA Warp (64x32x32 grid, 4 m cells, 256x128x128 m domain)
 - **Lagrangian Gaussian puff model** (up to 10240 puffs in the env): RK2 advection on the resolved wind plus a two-scale Lagrangian stochastic model (v1.1: surface-layer similarity turbulence per puff + coherent convective eddies), ground image, line-of-sight occlusion by obstacles. Validated against Prairie Grass field data and an outdoor odor-plume dataset (`bench/RESULTS_v11.md`)
@@ -14,9 +103,7 @@ Built on [NVIDIA Warp](https://developer.nvidia.com/warp), the environment coupl
 - **Obstacle support** (sphere and cuboid primitives with SDF-based boundary conditions)
 - **Standard Gymnasium API** (`reset`, `step`, `observation_space`, `action_space`)
 
-See a simulation at: https://youtu.be/etPAydxxQGs
-
-## Observation Space (10D + optional info map)
+### Observation Space (10D + optional info map)
 
 | Index | Name | Description |
 |-------|------|-------------|
@@ -28,11 +115,11 @@ See a simulation at: https://youtu.be/etPAydxxQGs
 | 9 | `d_mle` | Distance to the MLE source estimate / domain diagonal (injected with `set_theta_hat`; 1.0 until set). Not a concentration. |
 | 10… | info map | Optional EMGR information-map channels (`info_map_size`) |
 
-## Action Space
+### Action Space
 
 Continuous velocity command in R^3, clipped to [-V_MAX, V_MAX] with **V_MAX = 10 m/s** (DT = 0.1 s).
 
-## Installation
+### Installation
 
 ```bash
 pip install -r requirements.txt pytest   # pyvista only for realtime_viz.py
@@ -40,7 +127,7 @@ pip install -r requirements.txt pytest   # pyvista only for realtime_viz.py
 
 Requires a CUDA-capable GPU for the Warp fluid solver.
 
-## Quick Start
+### Quick Start
 
 ```python
 from gaussian_puff_env import GaussianPuffEnv
@@ -59,7 +146,7 @@ env.close()
 
 `CONVERGE_DIST = 0.0`: the RL setting never terminates on distance to the source. Planner runs use their own convergence radius.
 
-### Simulator options
+#### Simulator options
 
 Extra keyword arguments to `GaussianPuffEnv(...)` are passed to `HybridFluidPuffSimulation`. Defaults are the fixed physics.
 
@@ -87,7 +174,7 @@ Extra keyword arguments to `GaussianPuffEnv(...)` are passed to `HybridFluidPuff
 
 Env-only arguments: `warmup_s` (default 120 s), `wind_noise` (default `True`: OU anemometer turbulence with the class σ and `wind_noise_tau` = 1 s).
 
-## Testing and validation
+### Testing and validation
 
 ```bash
 ./run_all_tests.sh                        # pytest suite, fast tests (~2 min); writes tests/report.json
@@ -114,12 +201,12 @@ v1.0 (`HybridFluidPuffSimulation` defaults, Briggs-fitted): V1 analytic plume wi
 python validation/validate_v11.py --only V3,V5,V7     # v1.1 V3/V4 (Briggs as reference), V5, V7
 ```
 
-## Environment Details
+### Environment Details
 
-### Wind Field
+#### Wind Field
 Inviscid Stable Fluids on a 64x32x32 grid (4 m cells): semi-Lagrangian advection and a pressure projection (Red-Black SOR, 25 iterations), relaxed toward a stochastic target wind with time constant 1/α ≈ 0.33 s. The target is an OU mean wind, three OU turbulence layers, a coarse OU spatial perturbation field and Poisson gusts, shaped by a power-law shear profile u(z) = U_ref·(z/10 m)^α (U_ref = base speed at 10 m). Obstacles are solid cells (u = 0) with Neumann pressure; the ground has w = 0 and dt-scaled drag; open faces have p = 0.
 
-### Gas Dispersion
+#### Gas Dispersion
 Lagrangian Gaussian puffs, one per `PUFF_PERIOD` with mass Q·`PUFF_PERIOD`:
 - RK2 advection on the trilinearly interpolated wind; below the first cell centre (2 m) the power-law profile is continued to 0.1 m (`subgrid_wind`)
 - **v1.1 (env default, `surface_layer=True`): small-scale turbulence.** Each puff carries an independent velocity from surface-layer similarity theory:
@@ -135,13 +222,13 @@ Lagrangian Gaussian puffs, one per `PUFF_PERIOD` with mass Q·`PUFF_PERIOD`:
 - Obstacles: puffs pushed 2 m out of solids; line-of-sight occlusion from puff centre to the sample point
 - Buoyancy off by default; optional decaying rise velocity for methane
 
-### Sensor Model
+#### Sensor Model
 TDLAS-style methane sensor: bias 1e-4 kg/m³, Gaussian noise σ = 1e-4 kg/m³, first-order lag τ = 1 s, detection threshold 3e-4 kg/m³ (3σ), normalisation ceiling 0.1 kg/m³. Anemometer (v1.1): the sum of
 - the resolved wind;
 - the coherent eddy velocity that moves the plume, lagged by the advection time from the source;
 - local small-scale surface-layer turbulence (σ_i(z), T_i(z)).
 
-## Physics changes since `pre-fix`
+### Physics changes since `pre-fix`
 
 Tag `pre-fix` = commit `1d30cdb`. Branch `sim-fix` changes:
 
@@ -160,16 +247,21 @@ Full list with old/new values: [CHANGELOG.md](CHANGELOG.md).
 
 ## Citation
 
-If you use this environment in your research, please cite:
-
 ```bibtex
-@inproceedings{giri2026infoguided,
-  title={Information-Guided Safe Reinforcement Learning for Autonomous Gas Source Localization using sUAS},
-  author={Giri, Sachin and Zhao, Thomas and Huynh, Matthew and Chen, YangQuan},
-  booktitle={IEEE Conference on Decision and Control (CDC)},
-  year={2026}
+@misc{giri2026infoguided,
+  title         = {Information-Guided Safe Reinforcement Learning for Autonomous Gas Source Localization using {sUAS}},
+  author        = {Giri, Sachin and Zhao, Thomas and Huynh, Matthew and Chen, YangQuan},
+  year          = {2026},
+  eprint        = {2609.05569},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.RO},
+  url           = {https://arxiv.org/abs/2609.05569}
 }
 ```
+
+## Acknowledgements
+
+The authors were supported by the Center for Methane Emission Research and Innovation (CMERI) through the Climate Action Seed Funds grant at the University of California, Merced (2023–2026).
 
 ## License
 
