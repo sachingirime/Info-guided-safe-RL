@@ -9,7 +9,7 @@ University of California, Merced
 [![arXiv](https://img.shields.io/badge/arXiv-2609.05569-b31b1b?logo=arxiv&logoColor=white)](https://arxiv.org/abs/2609.05569)
 [![Video](https://img.shields.io/badge/Video-YouTube-FF0000?logo=youtube&logoColor=white)](https://youtu.be/etPAydxxQGs)
 [![Models](https://img.shields.io/badge/Models-Kaggle-20BEFF?logo=kaggle&logoColor=white)](https://www.kaggle.com/models/sachingiri348/info-guided-safe-rl)
-[![NVIDIA Warp](https://img.shields.io/badge/GPU-NVIDIA%20Warp-76B900?logo=nvidia&logoColor=white)](https://developer.nvidia.com/warp)
+[![NVIDIA Warp](https://img.shields.io/badge/GPU-NVIDIA%20Warp-76B900?logo=nvidia&logoColor=white)](https://nvidia.github.io/warp/stable/)
 
 </div>
 
